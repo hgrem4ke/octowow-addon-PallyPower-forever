@@ -22,9 +22,6 @@ author, Aznamir. Forever port by Pallyblaze and Laxativum.
 Install to: World of Warcraft\_classic_beta_\Interface\AddOns\PallyPower\  (restart client)
 Tick "Load out of date AddOns" if it shows as out of date.
 
-First run: type /ppforever and send the output. It prints the client build, which
-APIs exist, which blessing names/ranks resolve and which spell IDs you know.
-
 Changes vs 1.5.22-classic:
 - PallyPower_Camelot.toc (Interface 16001; "Camelot" is the reported temporary TOC suffix)
 - Compat.lua: shims for GetSpellInfo, GetSpellSubtext, GetSpellCooldown, IsSpellKnown,
@@ -48,15 +45,15 @@ If the options panel or drop-downs error, install the current standalone Ace3 ad
 - Show Pets option is hidden on Forever (pets cannot be buffed there)
 - UNIT_SPELLCAST_SUCCEEDED only handles the player and ignores secret values (fixes the error flood in instances)
 - Options button opens the panel on the first click (upstream bug: it was created shown, then immediately toggled closed)
-- Righteous Fury spell name is resolved on demand (cold-start safe); /ppforever prints RF status
+- Righteous Fury spell name is resolved on demand (cold-start safe)
 - Hidden (secret) auras such as active seals or personal cooldowns are returned as placeholders, so a buff scan no longer stops early and the bar no longer turns red in combat
 - Buff expiry/duration hidden in combat: last readable values are remembered per unit and aura so timers keep counting down instead of turning red
-- Buff detection in combat: when aura names are hidden, the addon now falls back to the last readable expiry it saw for that unit+blessing (and for Righteous Fury), so bars stay green and timers keep counting. The memory is cleared by any fully readable scan that no longer shows the buff. /ppaura [unit] shows what the client exposes (run it in combat).
+- Buff detection in combat: when aura names are hidden, the addon now falls back to the last readable expiry it saw for that unit+blessing (and for Righteous Fury), so bars stay green and timers keep counting. The memory is cleared by any fully readable scan that no longer shows the buff.
 - Aura button (e.g. Retribution Aura) no longer turns red in combat: last readable active/self-cast state is remembered while the player's auras are hidden.
 - ScanCooldowns ignores secret cooldown numbers in combat (keeps last readable start/duration and ticks remaining down); fixes the 'arithmetic on secret number' error on opening the window in combat.
 - Unit-state checks (dead, AFK, connected, visible, in combat, spell range) are wrapped so hidden values fall back to safe defaults instead of raising errors ("boolean test on a secret boolean")
 - Spell API shims validate their input (empty string, 0, non-spell values) and catch client errors, fixing "bad argument #1 ... C_Spell.GetSpellInfo" on load
-- v10.03.26: API layer reworked. Compat.lua now provides a private PPAPI table that calls the modern C_ functions first (C_Spell, C_SpellBook, C_UnitAuras, C_Item, C_ChatInfo, C_AddOns) and uses the legacy globals only as a fallback; PallyPower files alias the names locally, and no replacement globals are defined for other addons to see. /ppforever lists which implementation each function resolved to.
+- v10.03.26: API layer reworked. Compat.lua now provides a private PPAPI table that calls the modern C_ functions first (C_Spell, C_SpellBook, C_UnitAuras, C_Item, C_ChatInfo, C_AddOns) and uses the legacy globals only as a fallback; PallyPower files alias the names locally, and no replacement globals are defined for other addons to see.
 - Left-click on class buttons, player buttons and the auto-buff button casts the normal blessing while the character knows no Greater Blessing (none exist yet on Forever); it switches back to Greater Blessings automatically once one is learned
 - Buff bar side panels (the player buttons that pop out) show first names only on Forever
 - Seal tracker is back on (Seal of Fury restored once if it had been switched off). Its timer uses the same remembered-aura lookup as Righteous Fury, holds the last measured countdown through combat, and restarts from the last measured duration when you recast the seal in combat. Left-click on the Auto Buff button, while no Greater Blessing is known, buffs players who need it first and otherwise steps through every eligible player; the 0.2 s window keeps mouse-down and mouse-up on the same target.

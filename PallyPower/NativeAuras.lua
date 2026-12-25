@@ -320,18 +320,3 @@ function NativeAuras:StopTimer(source)
     source:SetAlpha(1)
 end
 
-function NativeAuras:DescribeTimer(source)
-    local display = timers[source]
-    if display then return "native aura slot", display.enabled end
-end
-
--- Configuration only; never inspect private slots or secret-derived visibility.
-function NativeAuras:GetAllocationCounts()
-    local containers, slots, enabled = 0, 0, 0
-    for _, host in pairs(hosts) do containers = containers + 1 end
-    for _, display in pairs(timers) do
-        slots = slots + 1
-        if display.enabled then enabled = enabled + 1 end
-    end
-    return containers, slots, enabled
-end

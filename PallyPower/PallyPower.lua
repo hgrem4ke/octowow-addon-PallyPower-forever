@@ -1879,13 +1879,6 @@ function PallyPower:UNIT_SPELLCAST_SUCCEEDED(event, unitTarget, castGUID, spellI
 	-- Only our own cooldowns are scanned. Other units' cast data can be secret in instances,
 	-- and comparing secret values raises an error.
 	if unitTarget ~= "player" then return end
-	do
-		local ring = self._ppCastLog or {}
-		self._ppCastLog = ring
-		local sec = issecretvalue and issecretvalue(spellID) or false
-		ring[#ring + 1] = {t = GetTime(), secret = sec, id = (not sec) and spellID or nil, name = (not sec) and GetSpellInfo(spellID) or nil}
-		if #ring > 12 then table.remove(ring, 1) end
-	end
 	if issecretvalue and issecretvalue(spellID) then return end
 	self:NoteBuffCast(spellID)
 	self:NoteBlessingCast(spellID)

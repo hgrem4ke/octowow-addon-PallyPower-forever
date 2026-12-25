@@ -20,7 +20,7 @@ PP_IS_FOREVER = (toc >= 16000 and toc < 17000) or (not knownProject and _G.WOW_P
 local issecret = _G.issecretvalue or function() return false end
 
 local API = {}
--- Which implementation each function resolved to, shown by /ppforever.
+-- Which implementation each function resolved to.
 API.source = {}
 PPAPI = API
 

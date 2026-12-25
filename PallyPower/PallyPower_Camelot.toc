@@ -37,4 +37,3 @@ NativeAuras.lua
 PallyPowerValues.lua
 PallyPowerOptions.lua
 PallyPower_Vanilla.xml
-ForeverProbe.lua
