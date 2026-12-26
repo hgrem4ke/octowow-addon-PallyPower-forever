@@ -128,6 +128,189 @@ local AllPallys = {}
 local SyncList = {}
 local PP_DebugEnabled = false
 
+-- OctoWoW: most paladins play on the 1.12 client, whose PallyPower shares our message channel but
+-- numbers everything differently: blessings and classes start at 0, Kings comes after Light, "none"
+-- is -1, and whispers are ignored. We read both formats, and speak the 1.12 one as soon as one of
+-- these paladins is in the group.
+local PP_BLESS_FROM_OLD = {[0] = 1, [1] = 2, [2] = 4, [3] = 5, [4] = 3, [5] = 6}
+local PP_BLESS_TO_OLD = {[1] = 0, [2] = 1, [4] = 2, [5] = 3, [3] = 4, [6] = 5}
+local PP_Peers = {}			-- sender -> "old" or "new"
+local PP_SpokeOld = true	-- format of our last messages
+
+local function PP_BlessFromOld(v)
+	return PP_BLESS_FROM_OLD[tonumber(v) or -1] or 0
+end
+local function PP_BlessToOld(v)
+	return PP_BLESS_TO_OLD[tonumber(v) or 0] or -1
+end
+
+local function PP_SpeakOld()
+	if not PallyPower.isForever then return false end
+	local new
+	for name in pairs(AllPallys) do
+		if name ~= PallyPower.player then
+			if PP_Peers[name] == "old" then return true end
+			if PP_Peers[name] == "new" then new = true end
+		end
+	end
+	if new then return false end
+	return PP_SpokeOld
+end
+
+-- The 1.12 version sends ten classes (ours nine) and may use the digit 0, which ours never does.
+-- Light (three ranks) is its fourth blessing; it is our fifth.
+local function PP_IsOldSelf(numbers, assign)
+	if #assign >= 10 or strfind(assign, "0", 1, true) then return true end
+	local fourth, fifth = tonumber((strsub(numbers, 7, 7))), tonumber((strsub(numbers, 9, 9)))
+	if fourth and fourth > 1 then return true end
+	if fifth and fifth > 1 then return false end
+	return #assign ~= 9
+end
+
+-- 1.12 message -> our format (nil: nothing for us in it)
+local function PP_FromOld(msg)
+	local _, _, a, b, c = strfind(msg, "^SELF ([0-9a-fn]*)@?([0-9n]*)")
+	if a then
+		local numbers, assign = "", ""
+		for i = 1, 6 do
+			local at = PP_BLESS_TO_OLD[i] * 2 + 1
+			local skill = strsub(a, at, at + 1)
+			numbers = numbers .. (#skill == 2 and skill or "nn")
+		end
+		for i = 1, PALLYPOWER_MAXCLASSES do
+			local v = PP_BlessFromOld((strsub(b, i, i)))
+			assign = assign .. (v == 0 and "n" or v)
+		end
+		return "SELF " .. numbers .. "@" .. assign
+	end
+	_, _, a, b, c = strfind(msg, "^ASSIGN (.*) (%-?%d+) (%-?%d+)")
+	if a then
+		local class = tonumber(b) + 1
+		if class < 1 or class > PALLYPOWER_MAXCLASSES then return nil end
+		return "ASSIGN " .. a .. " " .. class .. " " .. PP_BlessFromOld(c)
+	end
+	_, _, a, b = strfind(msg, "^MASSIGN (.*) (%-?%d+)")
+	if a then
+		return "MASSIGN " .. a .. " " .. PP_BlessFromOld(b)
+	end
+	_, _, a = strfind(msg, "^NASSIGN (.*)")
+	if a then
+		local list = {}
+		for pname, class, tname, skill in string.gmatch(a, "([^@ ]+) (%-?%d+) ([^@ ]+) (%-?%d+)") do
+			class = tonumber(class) + 1
+			if class >= 1 and class <= PALLYPOWER_MAXCLASSES then
+				tinsert(list, pname .. " " .. class .. " " .. tname .. " " .. PP_BlessFromOld(skill))
+			end
+		end
+		return #list > 0 and "NASSIGN " .. table.concat(list, "@") or nil
+	end
+	_, _, a, b = strfind(msg, "^ASELF ([0-9a-fn]*)@([0-9n]*)")
+	if a then
+		return "ASELF " .. a .. "@" .. (tonumber((strsub(b, 1, 1))) or -1) + 1
+	end
+	_, _, a, b = strfind(msg, "^AASSIGN (.*) (%-?%d+)")
+	if a then
+		return "AASSIGN " .. a .. " " .. tonumber(b) + 1
+	end
+	return msg
+end
+
+-- our message -> list of 1.12 messages
+local function PP_ToOld(msg)
+	local _, _, a, b, c = strfind(msg, "^SELF ([0-9a-fn]*)@([0-9n]*)")
+	if a then
+		local numbers, assign = "", ""
+		for i = 0, 5 do
+			local at = (PP_BLESS_FROM_OLD[i] - 1) * 2 + 1
+			numbers = numbers .. strsub(a, at, at + 1)
+		end
+		for i = 1, 9 do
+			local v = PP_BlessToOld((strsub(b, i, i)))
+			assign = assign .. (v == -1 and "n" or v)
+		end
+		return {"SELF " .. numbers .. "@" .. assign .. "n"}
+	end
+	_, _, a, b, c = strfind(msg, "^ASSIGN (.*) (%d+) (%d+)")
+	if a then
+		return {"ASSIGN " .. a .. " " .. tonumber(b) - 1 .. " " .. PP_BlessToOld(c)}
+	end
+	_, _, a, b = strfind(msg, "^MASSIGN (.*) (%d+)")
+	if a then
+		return {"MASSIGN " .. a .. " " .. PP_BlessToOld(b)}
+	end
+	_, _, a, b = strfind(msg, "^PASSIGN (.*)@([0-9n]*)")
+	if a then
+		-- not known to the 1.12 version: the most common blessing for everyone, then the exceptions
+		local count, best = {}, nil
+		for i = 1, 9 do
+			local v = PP_BlessToOld((strsub(b, i, i)))
+			count[v] = (count[v] or 0) + 1
+			if not best or count[v] > count[best] then best = v end
+		end
+		local list = {"MASSIGN " .. a .. " " .. best}
+		for i = 1, 9 do
+			local v = PP_BlessToOld((strsub(b, i, i)))
+			if v ~= best then tinsert(list, "ASSIGN " .. a .. " " .. i - 1 .. " " .. v) end
+		end
+		return list
+	end
+	_, _, a = strfind(msg, "^NASSIGN (.*)")
+	if a then
+		local list = {}
+		for pname, class, tname, skill in string.gmatch(a, "([^@ ]+) (%d+) ([^@ ]+) (%d+)") do
+			if skill == "0" or PP_BLESS_TO_OLD[tonumber(skill)] then
+				tinsert(list, pname .. " " .. tonumber(class) - 1 .. " " .. tname .. " " .. PP_BlessToOld(skill))
+			end
+		end
+		return #list > 0 and {"NASSIGN " .. table.concat(list, "@")} or {}
+	end
+	_, _, a, b = strfind(msg, "^ASELF ([0-9a-fn]*)@(%d*)")
+	if a then
+		b = tonumber(b) or 0
+		return {"ASELF " .. a .. "@" .. (b == 0 and "n" or b - 1)}
+	end
+	_, _, a, b = strfind(msg, "^AASSIGN (.*) (%d+)")
+	if a then
+		return {"AASSIGN " .. a .. " " .. tonumber(b) - 1}
+	end
+	_, _, a = strfind(msg, "^FREEASSIGN .*SYMCOUNT (%d+)")
+	if a then
+		return {msg, "SYMCOUNT " .. a}
+	end
+	return {msg}
+end
+
+-- one answer for several requests arriving together
+local PP_SelfQueued = false
+local function PP_QueueSelf()
+	if PP_SelfQueued then return end
+	PP_SelfQueued = true
+	C_Timer.After(1, function()
+		PP_SelfQueued = false
+		PallyPower:SendSelf()
+	end)
+end
+
+local function PP_Receive(sender, msg)
+	local _, _, format = strfind(msg, "^PPFMT (%u+)")
+	if format then
+		PP_Peers[sender] = format == "OLD" and "old" or "new"
+		return nil
+	end
+	local _, _, numbers, assign = strfind(msg, "^SELF ([0-9a-fn]*)@?([0-9n]*)")
+	if numbers then
+		PP_Peers[sender] = PP_IsOldSelf(numbers, assign) and "old" or "new"
+	elseif strfind(msg, "^PPLEADER") and not PP_Peers[sender] then
+		PP_Peers[sender] = "new"
+	end
+	local old = PP_Peers[sender] == "old"
+	if not PP_Peers[sender] then
+		old = PP_SpeakOld() or strfind(msg, "^M?ASSIGN .* %-1") ~= nil
+	end
+	if old then return PP_FromOld(msg) end
+	return msg
+end
+
 local initialized = false
 local isPally = false
 
@@ -1578,6 +1761,9 @@ function PallyPower:SendSelf(sender)
 	else
 		if PallyPower:CheckLeader(self.player) then
 			self:SendMessage("PPLEADER " .. self.player)
+			if self.isForever then
+				self:SendMessage("PPFMT " .. (PP_SpeakOld() and "OLD" or "NEW"))
+			end
 		end
 		if not isPally then
 			return
@@ -1720,7 +1906,13 @@ function PallyPower:SendMessage(msg, type, target)
 					end
 				end
 			end
-			if target then
+			PP_SpokeOld = PP_SpeakOld()
+			if PP_SpokeOld then
+				-- the 1.12 version ignores whispers: always answer in the group channel
+				for _, oldMsg in ipairs(PP_ToOld(msg)) do
+					ChatThrottleLib:SendAddonMessage("NORMAL", self.commPrefix, oldMsg, type)
+				end
+			elseif target then
 				ChatThrottleLib:SendAddonMessage("NORMAL", self.commPrefix, msg, "WHISPER", target)
 				--self:Debug("[Sent Message] prefix: " .. self.commPrefix .. " | msg: " .. msg .. " | type: WHISPER | target name: " .. target)
 			else
@@ -1945,8 +2137,15 @@ function PallyPower:ParseMessage(sender, msg)
 
 	local leader = self:CheckLeader(sender)
 
+	if self.isForever then
+		msg = PP_Receive(sender, msg)
+		if not msg then return end
+	end
+
 	if msg == "REQ" then
-		if IsInRaid() and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and IsInInstance() then
+		if PP_SpeakOld() then
+			PP_QueueSelf()
+		elseif IsInRaid() and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and IsInInstance() then
 			self:SendSelf()
 		else
 			self:SendSelf(sender)
@@ -1984,6 +2183,8 @@ function PallyPower:ParseMessage(sender, msg)
 				PallyPower_Assignments[sender][i] = tmp + 0
 			end
 		end
+		-- the group's format is not the one we last used: introduce ourselves again
+		if self.isForever and PP_SpeakOld() ~= PP_SpokeOld then PP_QueueSelf() end
 	end
 
 	if strfind(msg, "^ASSIGN") then
@@ -2361,6 +2562,7 @@ function PallyPower:UpdateRoster()
 				if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and IsInInstance() then
 				else
 					leaders[tmp.name] = true
+					leaders[(tmp.name:gsub("[%s%-]+$", ""))] = true
 					if tmp.name == self.player and PP_Leader == false then
 						PP_Leader = true
 					end

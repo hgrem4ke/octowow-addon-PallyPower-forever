@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-26 — Synchronisation with 1.12 paladins
+
+### Fixed
+- Assignments were wrong in both directions between this version and the PallyPower of the 1.12 client. Both share the same message channel but number blessings and classes differently: Light was shown as Kings, Kings as Salvation, Might as Wisdom. Both formats are now understood.
+- 1.12 paladins never received our answers sent by whisper, which their version ignores. Answers now go to the group channel.
+- They now also receive our Symbol of Kings count.
+
+### Changed
+- As soon as a 1.12 paladin is in the group, messages are sent in the 1.12 format. A group with only Forever paladins keeps the Forever format.
+
+### Known limits
+- In a mixed group, every Forever paladin needs this version: older ones misread the 1.12 format.
+- Aura numbering is deduced from what 1.12 clients send, not checked against their code.
+- Tested against the message parser of a public 1.12 PallyPower, not yet confirmed in a raid.
+
 ## 2026-12-26 — Greater Blessing missing for a level 50-59 player
 
 ### Fixed

@@ -9,7 +9,7 @@ Target client: OctoWoW Forever (interface 16001).
 
 ### Assignments
 - Open the assignment window to choose, for each paladin, the blessing given to each class, and per-player exceptions. Auras can be assigned too, and presets saved.
-- Paladins running the addon share their spells and assignments through addon messages.
+- Paladins running the addon share their spells and assignments through addon messages. This works in both directions with paladins using PallyPower on the 1.12 client.
 
 ### Buff bar
 - **Class buttons** show which classes are buffed, partially buffed or missing, with timers. Hovering opens **player buttons** for individuals.
