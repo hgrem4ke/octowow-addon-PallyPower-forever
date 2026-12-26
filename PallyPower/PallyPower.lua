@@ -1917,6 +1917,17 @@ function PallyPower:PLAYER_ROLES_ASSIGNED(event)
 	)
 end
 
+-- Other paladins send their messages in bursts (hundreds at once in a raid): redraw once per burst.
+local layoutQueued = false
+function PallyPower:QueueLayout()
+	if layoutQueued then return end
+	layoutQueued = true
+	C_Timer.After(0.2, function()
+		layoutQueued = false
+		PallyPower:UpdateLayout()
+	end)
+end
+
 function PallyPower:ParseMessage(sender, msg)
 	sender = self:RemoveRealmName(sender)
 
@@ -2136,14 +2147,14 @@ function PallyPower:ParseMessage(sender, msg)
 		PallyPower_AuraAssignments[name] = aura
 	end
 
-	self:UpdateLayout()
+	self:QueueLayout()
 end
 
 function PallyPower:CanControl(name)
 	if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and IsInInstance() then
 		return (name == self.player) or (AllPallys[name] and (AllPallys[name].freeassign == true))
 	else
-		if UnitIsGroupLeader(self.player) or UnitIsGroupAssistant(self.player) then
+		if UnitIsGroupLeader("player") or UnitIsGroupAssistant("player") then
 			return true
 		else
 			return (name == self.player) or (AllPallys[name] and (AllPallys[name].freeassign == true))
@@ -3820,6 +3831,14 @@ function PallyPower:FindBuff(unitID, wanted, holdInCombat)
 					if buffExpire ~= 0 then
 						remaining = buffExpire - GetTime()
 						AuraRemember(unitID, buffName, buffExpire, buffDuration or 3600)
+					elseif unitID ~= "player" then
+						-- No end time is given for this player: count from what we remember, else leave the timer blank.
+						local m = auraMemory[AuraMemoryKey(unitID, buffName)]
+						if m and m.exp > GetTime() then
+							remaining, buffDuration = m.exp - GetTime(), m.dur
+						else
+							remaining, buffDuration = 9999, nil
+						end
 					end
 					return buffName, remaining, buffDuration, tag
 				end

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-26 — Freeze, leader detection and buff timers
+
+### Fixed
+- Freeze of several seconds when many PallyPower messages arrived at once in a raid: the bar is now redrawn once per burst instead of once per message.
+- Paladins stayed red in the assignment window although you were raid leader.
+- Buff timers showing 0:00 when the client gives no end time for another player's buff: the remembered countdown is used, or the timer is left blank.
+
 ## 2026-12-26 — Incomplete cooldown message
 
 ### Fixed
