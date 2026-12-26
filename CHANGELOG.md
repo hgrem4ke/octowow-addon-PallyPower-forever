@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-26 — Blessing timers in combat
+
+### Fixed
+- No timer for blessings cast during a fight: the client hides the target of the cast in combat, so nobody was remembered. The target is now taken from what was clicked (PallyPower buttons, action bars, click-casting on unit frames), else from the current target, the player under the cursor, or yourself.
+- A Greater Blessing was remembered only for the targeted player. It now counts for every visible, living member of the class.
+- Remembered blessings started at 60 minutes. They now use the OctoWoW lengths: 30 minutes for a Greater Blessing, 10 for a normal one, or the length last measured.
+- A hunter using Feign Death lost the remembered timers.
+
+### Added
+- Remembered timers survive a `/reload`.
+
+### Known limits
+- A player out of sight when the blessing is cast gets a timer only once the fight is over.
+- Checked in game in combat on a single player on 2026-12-26. A class with several members and a cast during a boss encounter are only checked in simulation so far.
+
 ## 2026-12-26 — Synchronisation with 1.12 paladins
 
 ### Fixed

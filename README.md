@@ -18,7 +18,7 @@ Target client: OctoWoW Forever (interface 16001).
 - **Seal** button tracks your seal and Righteous Fury; **Aura** button tracks your aura.
 
 ### Combat
-The client hides aura information in combat. The addon remembers the last values it could read so bars and timers keep counting instead of turning red. A buff removed during combat may therefore only be noticed afterwards.
+The client hides aura information in combat. The addon remembers the last values it could read so bars and timers keep counting instead of turning red. Blessings you cast during a fight start their own timer. A buff removed during combat may therefore only be noticed afterwards.
 
 ### Settings
 Scale, layout, textures, borders, status colours, which buttons are shown, main tank / main assist blessings, and more.

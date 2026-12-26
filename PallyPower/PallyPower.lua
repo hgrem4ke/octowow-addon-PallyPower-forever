@@ -57,6 +57,7 @@ local function PP_SafeBool(fn, default)
 end
 local UnitIsDeadOrGhost = PP_SafeBool(_G.UnitIsDeadOrGhost, false)
 local UnitIsAFK = PP_SafeBool(_G.UnitIsAFK, false)
+local PP_IsFeigning = PP_SafeBool(_G.UnitIsFeignDeath, false)
 local UnitIsConnected = PP_SafeBool(_G.UnitIsConnected, true)
 local UnitIsVisible = PP_SafeBool(_G.UnitIsVisible, true)
 local UnitAffectingCombat = PP_SafeBool(_G.UnitAffectingCombat, false)
@@ -509,6 +510,8 @@ function PallyPower:OnEnable()
 	end
 
 	self.opt.enable = true
+	self:RestoreTimers()
+	self:RegisterEvent("PLAYER_LOGOUT")
 	self:ScanTalents()
 	self:ScanSpells()
 	self:ScanCooldowns()
@@ -518,6 +521,7 @@ function PallyPower:OnEnable()
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 	if self.isForever then
 		self:RegisterEvent("UNIT_SPELLCAST_SENT")
+		self:HookCasts()
 	end
 	self:RegisterEvent("GROUP_JOINED")
 	self:RegisterEvent("GROUP_LEFT")
@@ -2071,7 +2075,10 @@ function PallyPower:UNIT_SPELLCAST_SUCCEEDED(event, unitTarget, castGUID, spellI
 	-- Only our own cooldowns are scanned. Other units' cast data can be secret in instances,
 	-- and comparing secret values raises an error.
 	if unitTarget ~= "player" then return end
-	if issecretvalue and issecretvalue(spellID) then return end
+	if issecretvalue and issecretvalue(spellID) then
+		self:NoteBlessingCast(nil)
+		return
+	end
 	self:NoteBuffCast(spellID)
 	self:NoteBlessingCast(spellID)
 	self:NoteAuraCast(GetSpellInfo(spellID))
@@ -2603,7 +2610,7 @@ function PallyPower:ScanClass(classID)
 			unit.inrange = IsSpellInRange(spell, unit.unitid) == 1
 			unit.visible = UnitIsVisible(unit.unitid) and UnitIsConnected(unit.unitid)
 			unit.dead = UnitIsDeadOrGhost(unit.unitid)
-			if unit.dead and self.isForever then self:ForgetUnitBuffs(unit.unitid) end
+			if unit.dead and self.isForever and not PP_IsFeigning(unit.unitid) then self:ForgetUnitBuffs(unit.unitid) end
 			unit.hasbuff, unit.buffDuration, unit.buffName = self:IsBuffActive(spell, spell2, unit.unitid)
 			unit.specialbuff = (spellID ~= gspellID)
 		end
@@ -2642,6 +2649,9 @@ function PallyPower:CreateLayout()
 		-- Battlegrounds hide our own auras: remember what these buttons cast (see NoteClickCast).
 		self.rfButton:HookScript("PostClick", function(btn, mouse)
 			PallyPower:NoteClickCast(btn:GetAttribute(mouse == "RightButton" and "spell2" or "spell1"))
+		end)
+		self.autoButton:HookScript("PostClick", function(btn, mouse)
+			PallyPower:NoteButtonClick(btn, mouse)
 		end)
 		self.auraButton:HookScript("PostClick", function(btn)
 			PallyPower:NoteClickCast(btn:GetAttribute("spell"))
@@ -3048,6 +3058,7 @@ function PallyPower:SetPButton(baseName)
 end
 
 function PallyPower:UpdateButtonOnPostClick(button, mousebutton)
+	self:NoteButtonClick(button, mousebutton)
 	local classID = button:GetAttribute("classID")
 	if classID and classID > 0 then
 		local _, _, cbNum = strfind(button:GetName(), "PallyPowerC(.+)")
@@ -3216,6 +3227,7 @@ function PallyPower:GetSealExpiration()
 end
 
 function PallyPower:UpdatePButtonOnPostClick(button, mousebutton)
+	self:NoteButtonClick(button, mousebutton)
 	local classID = button:GetAttribute("classID")
 	local playerID = button:GetAttribute("playerID")
 	if classID and playerID then
@@ -3958,11 +3970,18 @@ local PP_RESTRICTED_NAME = PP_RESTRICTED or "<restricted>"
 local ppIsSecret = _G.issecretvalue or function() return false end
 local auraMemory, auraMemoryCount = {}, 0
 
-local function AuraMemoryKey(unitID, name)
+-- The last GUID seen for a unit stands in for it whenever the client hides it.
+local ppUnitGUID = {}
+local function PP_UnitKey(unitID)
 	local guid
 	pcall(function() guid = UnitGUID(unitID) end)
-	if not guid or ppIsSecret(guid) then guid = unitID end
-	return tostring(guid) .. "|" .. name
+	if ppIsSecret(guid) then return tostring(ppUnitGUID[unitID] or unitID) end
+	if unitID then ppUnitGUID[unitID] = guid end
+	return tostring(guid or unitID)
+end
+
+local function AuraMemoryKey(unitID, name)
+	return PP_UnitKey(unitID) .. "|" .. name
 end
 
 local function AuraRemember(unitID, name, exp, dur)
@@ -3981,12 +4000,32 @@ local function AuraRemember(unitID, name, exp, dur)
 	end
 end
 
+-- Remembered times survive a /reload: the client does not give them back for other players.
+function PallyPower:PLAYER_LOGOUT()
+	if not (self.isForever and self.opt) then return end
+	local list, now = {}, GetTime()
+	for key, m in pairs(auraMemory) do
+		if key:find("^Player%-") and m.exp > now then list[key] = {left = m.exp - now, dur = m.dur} end
+	end
+	self.opt.savedTimers = {at = time(), list = list}
+end
+
+function PallyPower:RestoreTimers()
+	local saved = self.isForever and self.opt and self.opt.savedTimers
+	if not saved then return end
+	self.opt.savedTimers = nil
+	local away = math.max(time() - (saved.at or 0), 0)
+	for key, m in pairs(saved.list or {}) do
+		if m.left > away and not auraMemory[key] then
+			auraMemory[key] = {exp = GetTime() + m.left - away, dur = m.dur}
+			auraMemoryCount = auraMemoryCount + 1
+		end
+	end
+end
+
 -- Death removes blessings. When auras cannot be read (battlegrounds) a dead unit's remembered buffs are dropped.
 function PallyPower:ForgetUnitBuffs(unitID)
-	local guid
-	pcall(function() guid = UnitGUID(unitID) end)
-	if not guid or ppIsSecret(guid) then guid = unitID end
-	local prefix = tostring(guid) .. "|"
+	local prefix = PP_UnitKey(unitID) .. "|"
 	local n = #prefix
 	for key in pairs(auraMemory) do
 		if key:sub(1, n) == prefix then auraMemory[key] = nil end
@@ -4014,6 +4053,14 @@ end
 
 PallyPower.AurasHidden = PP_AurasHidden
 
+-- The name can be readable while the end time is not; Compat.lua then hands us an estimate.
+local function PP_TimeHidden(unitID, index)
+	if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return false end
+	local ok, data = pcall(C_UnitAuras.GetAuraDataByIndex, unitID, index, "HELPFUL")
+	if not ok or ppIsSecret(data) then return true end
+	return type(data) == "table" and (ppIsSecret(data.expirationTime) or ppIsSecret(data.duration)) or false
+end
+
 function PallyPower:FindBuff(unitID, wanted, holdInCombat)
 	-- While auras are restricted (combat), a hidden blessing may be left out of the list entirely (as seals are,
 	-- see holdInCombat). A blessing that is not listed then means "unknown", not "gone".
@@ -4030,6 +4077,7 @@ function PallyPower:FindBuff(unitID, wanted, holdInCombat)
 				local _, _, _, _, buffDuration, buffExpire = UnitAura(unitID, j, "HELPFUL")
 				if buffExpire then
 					local remaining = 0
+					if self.isForever and unitID ~= "player" and PP_TimeHidden(unitID, j) then buffExpire = 0 end
 					if buffExpire ~= 0 then
 						remaining = buffExpire - GetTime()
 						AuraRemember(unitID, buffName, buffExpire, buffDuration or 3600)
@@ -4122,16 +4170,17 @@ end
 -- combat the client hides the target's auras, and the next readable scan corrects or clears it anyway.
 function PallyPower:NoteCastTarget(unitid, ...)
 	if not (self.isForever and unitid) then return end
-	local names = {}
+	local names, last = {}, nil
 	for i = 1, select("#", ...) do
 		local n = select(i, ...)
 		if type(n) == "string" and n ~= "" then
+			last = n:gsub("%s*%(.-%)%s*$", "")
 			names[n] = true
 			-- ranked casts for lower-level targets are named "Blessing of Wisdom(Rank 2)"; the cast event reports the plain name
 			names[(n:gsub("%s*%(.-%)%s*$", ""))] = true
 		end
 	end
-	self._ppPending = {unitid = unitid, names = names, at = GetTime()}
+	self._ppPending = {unitid = unitid, names = names, last = last, at = GetTime()}
 end
 
 local function PP_IsBlessing(name)
@@ -4166,16 +4215,49 @@ local function PP_ForgetBlessings(unitID)
 	end
 end
 
+-- OctoWoW: 30 minutes for a Greater Blessing, 10 for a normal one, or what we last measured.
+local function PP_BlessingDuration(name)
+	local measured = PallyPower.opt and PallyPower.opt.auraDurations and PallyPower.opt.auraDurations[name]
+	for _, greater in pairs(PallyPower.GSpells or {}) do
+		if greater == name then return measured or 1800, true end
+	end
+	return measured or 600, false
+end
+
+-- A Greater Blessing lands on every member of the target's class, not only on the target.
+local function PP_ClassUnits(unitid)
+	local class
+	for _, unit in ipairs(roster) do
+		if unit.unitid == unitid then class = unit.class end
+	end
+	if not class then return {unitid} end
+	local units = {}
+	for _, unit in ipairs(roster) do
+		if unit.unitid and unit.class == class
+			and (unit.unitid == unitid or (UnitIsVisible(unit.unitid) and not UnitIsDeadOrGhost(unit.unitid))) then
+			tinsert(units, unit.unitid)
+		end
+	end
+	return units
+end
+
 function PallyPower:NoteBlessingCast(spellID)
 	if not self.isForever then return end
 	local pending = self._ppPending
 	if not pending or GetTime() - pending.at > 8 then return end
-	local castName = GetSpellInfo(spellID)
+	local castName
+	if spellID then
+		castName = GetSpellInfo(spellID)
+	elseif pending.spellHidden and GetTime() - pending.at < 1.5 then
+		castName = pending.last -- blessings are instant: the first success after the click is ours
+	end
 	if not (castName and pending.names[castName]) then return end
 	self._ppPending = nil
 	local short = PP_IsShortBlessing(castName)
 	local units = type(pending.unitid) == "table" and pending.unitid or {pending.unitid}
 	local isOath = (castName == self:OathName())
+	local duration, isGreater = PP_BlessingDuration(castName)
+	if isGreater and units[1] then units = PP_ClassUnits(units[1]) end
 	if isOath then
 		-- Oath of Light is not a blessing: leave the remembered blessings alone, but there is only one Oath per
 		-- Paladin, so forget it on everyone else.
@@ -4191,7 +4273,7 @@ function PallyPower:NoteBlessingCast(spellID)
 			-- gone now. While auras are hidden this is the only way to see it.
 			PP_ForgetBlessings(u)
 			if not short then
-				AuraRemember(u, castName, GetTime() + 3600, 3600)
+				AuraRemember(u, castName, GetTime() + duration, duration)
 			end
 		end
 	end
@@ -4202,27 +4284,122 @@ end
 
 local function PP_RosterUnitByName(name)
 	if issecret(name) or type(name) ~= "string" or name == "" then return end
+	name = name:gsub("[%s%-]+$", "")
 	for _, unit in ipairs(roster) do
-		if unit.unitid and unit.name and (unit.name == name or Ambiguate(unit.name, "none") == name) then
-			return unit.unitid
+		if unit.unitid and unit.name then
+			local short = Ambiguate(unit.name, "none"):gsub("[%s%-]+$", "")
+			if unit.name == name or short == name then return unit.unitid end
 		end
 	end
 end
 
+local PP_IsSameUnit = PP_SafeBool(_G.UnitIsUnit, false)
+local function PP_RosterUnitByToken(token)
+	if not UnitExists(token) then return end
+	for _, unit in ipairs(roster) do
+		if unit.unitid == token or (unit.unitid and PP_IsSameUnit(unit.unitid, token)) then return unit.unitid end
+	end
+	local ok, name = pcall(GetUnitName, token, true)
+	return ok and PP_RosterUnitByName(name) or nil
+end
+
 -- Blessings cast from your own macros or keybinds (e.g. /cast [@mouseover] Blessing of Might), and Protection,
--- Freedom or Sacrifice, go through no PallyPower button, so the target name in this event is the only hint who got
--- it. If the client hides that name, only casts from PallyPower's buttons are tracked.
+-- Freedom or Sacrifice, go through no PallyPower button, so the target name in this event is the best hint who got
+-- it. In combat the client may hide that name, or even the spell: what was clicked (PP_NoteClick) then tells us,
+-- else our friendly target, else the player under the cursor, else ourselves.
+local ppClick, ppSent = nil, nil
+local function PP_TrackedBlessing(name)
+	return PP_IsBlessing(name) or PP_IsShortBlessing(name)
+end
+
+local function PP_JoinCast()
+	local sent, click = ppSent, ppClick
+	if not sent or sent.known then return end
+	if click and math.abs(sent.at - click.at) > 0.5 then click = nil end
+	local name = sent.name or (click and click.name)
+	if not PP_TrackedBlessing(name) then return end
+	if click and click.name and click.name ~= name then click = nil end
+	local unitid = click and click.unitid or PP_RosterUnitByToken("target") or PP_RosterUnitByToken("mouseover")
+		or PP_RosterUnitByToken("player")
+	if not unitid then return end
+	PallyPower:NoteCastTarget(unitid, name)
+	PallyPower._ppPending.spellHidden = sent.name == nil
+	sent.known = click ~= nil and click.unitid ~= nil
+end
+
+-- What was just clicked: spell name, and the unit when the click chooses it.
+local function PP_NoteClick(name, unit)
+	if issecret(name) or type(name) ~= "string" then return end
+	name = name:gsub("%s*%(.-%)%s*$", "")
+	if not PP_TrackedBlessing(name) then return end
+	if issecret(unit) or type(unit) ~= "string" or unit == "" then unit = nil end
+	local unitid = unit and (PP_RosterUnitByName(unit) or PP_RosterUnitByToken(unit)) or nil
+	local now = GetTime()
+	-- the same click can reach us twice (cast function, then button): keep the more precise one
+	if not unitid and ppClick and ppClick.unitid and ppClick.name == name and now - ppClick.at < 0.1 then return end
+	ppClick = {name = name, unitid = unitid, at = now}
+	PP_JoinCast()
+end
+
 function PallyPower:UNIT_SPELLCAST_SENT(event, unit, target, castGUID, spellID)
-	if not self.isForever or issecret(spellID) then return end
-	local castName = GetSpellInfo(spellID)
-	if not (PP_IsBlessing(castName) or PP_IsShortBlessing(castName)) then return end
+	if not self.isForever then return end
+	local castName
+	if not issecret(spellID) then
+		castName = GetSpellInfo(spellID)
+		if not PP_TrackedBlessing(castName) then ppSent = nil return end
+	end
 	local pending = self._ppPending
 	-- a PallyPower button set the target for this cast a moment ago
-	if pending and GetTime() - pending.at < 1 then return end
+	if pending and GetTime() - pending.at < 1 and not InCombatLockdown() then
+		pending.spellHidden = castName == nil
+		return
+	end
 	self._ppPending = nil
-	local unitid = PP_RosterUnitByName(target)
+	local hidden = issecret(target) or target == nil or target == ""
+	local unitid = castName and not hidden and PP_RosterUnitByName(target) or nil
+	ppSent = {at = GetTime(), name = castName, known = unitid ~= nil or (castName ~= nil and not hidden)}
 	if unitid then
 		self:NoteCastTarget(unitid, castName)
+	else
+		PP_JoinCast()
+	end
+end
+
+-- In combat the buttons keep what was prepared before the fight; read it back after the click.
+function PallyPower:NoteButtonClick(button, mousebutton)
+	if not (self.isForever and InCombatLockdown()) then return end
+	local n = mousebutton == "RightButton" and "2" or "1"
+	local kind = button:GetAttribute("type" .. n) or button:GetAttribute("type")
+	if kind == "spell" then
+		PP_NoteClick(button:GetAttribute("spell" .. n) or button:GetAttribute("spell"),
+			button:GetAttribute("unit" .. n) or button:GetAttribute("unit"))
+	elseif kind == "macro" then
+		local text = button:GetAttribute("macrotext" .. n)
+		local line = type(text) == "string" and text:match("/cast ([^\n]+)")
+		if not line then return end
+		local spell, target = SecureCmdOptionParse(line)
+		PP_NoteClick(spell, target or text:match("/target ([^\n]+)"))
+	end
+end
+
+-- Action bars, macros and click-casting on unit frames (VuhDo and others).
+function PallyPower:HookCasts()
+	if self._ppHooked or not (self.isForever and hooksecurefunc) then return end
+	self._ppHooked = true
+	if type(_G.CastSpellByName) == "function" then
+		hooksecurefunc("CastSpellByName", function(spell, unit) pcall(PP_NoteClick, spell, unit) end)
+	end
+	if type(_G.CastSpellByID) == "function" then
+		hooksecurefunc("CastSpellByID", function(id, unit) pcall(function() PP_NoteClick((GetSpellInfo(id)), unit) end) end)
+	end
+	if type(_G.UseAction) == "function" and GetActionInfo then
+		hooksecurefunc("UseAction", function(slot)
+			pcall(function()
+				local kind, id, sub = GetActionInfo(slot)
+				if kind == "macro" and sub ~= "spell" then id = GetMacroSpell and GetMacroSpell(id) end
+				if (kind == "spell" or kind == "macro") and id then PP_NoteClick((GetSpellInfo(id))) end
+			end)
+		end)
 	end
 end
 
