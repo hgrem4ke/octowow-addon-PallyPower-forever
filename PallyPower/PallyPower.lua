@@ -1368,7 +1368,7 @@ function PallyPower:CanBuffBlessing(spellId, gspellId, unitId, config)
 			normSpell = nil
 		end
 		if gspellId > 0 and UnitLevel(unitId) > 49 then
-			for _, v in pairs(self.GreaterBuffs[gspellId]) do
+			for _, v in pairs(self.GreaterBuffs[gspellId] or {}) do
 				if IsSpellKnown(v[2]) then
 					if UnitLevel(unitId) >= v[1] then
 						local gspellName = GetSpellInfo(v[2])

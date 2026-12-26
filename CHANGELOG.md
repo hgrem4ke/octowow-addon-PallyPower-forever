@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-26 — Greater Blessing missing for a level 50-59 player
+
+### Fixed
+- Lua error (`bad argument #1 to 'pairs'`) with a level 50-59 player in the group and a blessing that has no Greater version. The missing Greater Blessing is now ignored.
+
 ## 2026-12-26 — Freeze, leader detection and buff timers
 
 ### Fixed
