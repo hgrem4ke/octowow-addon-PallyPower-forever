@@ -13,7 +13,7 @@
 ### Known limits
 - In a mixed group, every Forever paladin needs this version: older ones misread the 1.12 format.
 - Aura numbering is deduced from what 1.12 clients send, not checked against their code.
-- Tested against the message parser of a public 1.12 PallyPower, not yet confirmed in a raid.
+- Synchronisation confirmed in game with 1.12 paladins on 2026-12-26; auras were not checked separately.
 
 ## 2026-12-26 — Greater Blessing missing for a level 50-59 player
 
