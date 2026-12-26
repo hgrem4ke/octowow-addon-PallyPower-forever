@@ -2064,14 +2064,14 @@ function PallyPower:ParseMessage(sender, msg)
 			if not AllPallys[sender].CooldownInfo then
 				AllPallys[sender].CooldownInfo = {}
 			end
-			if not AllPallys[sender].CooldownInfo[1] and remaining1 ~= "n" then
+			if not AllPallys[sender].CooldownInfo[1] and tonumber(duration1) and tonumber(remaining1) then
 				AllPallys[sender].CooldownInfo[1] = {}
 				duration1 = tonumber(duration1)
 				remaining1 = tonumber(remaining1)
 				AllPallys[sender].CooldownInfo[1].start = GetTime() - (duration1 - remaining1)
 				AllPallys[sender].CooldownInfo[1].duration = duration1
 			end
-			if not AllPallys[sender].CooldownInfo[2] and remaining2 ~= "n" then
+			if not AllPallys[sender].CooldownInfo[2] and tonumber(duration2) and tonumber(remaining2) then
 				AllPallys[sender].CooldownInfo[2] = {}
 				duration2 = tonumber(duration2)
 				remaining2 = tonumber(remaining2)

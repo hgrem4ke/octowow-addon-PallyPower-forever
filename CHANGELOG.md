@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-26 — Incomplete cooldown message
+
+### Fixed
+- Lua error (`arithmetic on local 'duration1'`) when another paladin's addon sent cooldown data without the expected values. Incomplete cooldown data is now ignored.
+
 ## 2026-12-25 — Diagnostic code removed
 
 - Removed `ForeverProbe.lua` and its commands `/ppforever`, `/ppaura` and `/ppcasts`.
