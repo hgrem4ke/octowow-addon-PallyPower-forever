@@ -66,7 +66,9 @@ local applyPlayer = [[
     end
     if normal == 0 then normal = class end
     local left
-    if self:GetAttribute("pp-normal-left") then
+    -- A player with a personal blessing gets it on left-click too: a Greater
+    -- Blessing would replace the personal ones of the whole class.
+    if self:GetAttribute("pp-normal-left") or normal ~= class then
         left = self:GetAttribute("pp-normal-" .. normal)
     else
         left = self:GetAttribute("pp-greater-" .. class)

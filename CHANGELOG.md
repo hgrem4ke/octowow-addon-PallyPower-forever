@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-31 — Single blessings kept next to Greater Blessings
+
+### Changed
+- Left-click on a class button, when players of that class have their own single blessing: the Greater Blessing is cast only if the others need it (missing or under 10 minutes), then the single ones are put back, one per click (missing or under 4 minutes), then nothing is cast. It used to cast the Greater Blessing every time, which replaced the single ones. Classes without single blessings are unchanged.
+- Left-click on the name of a player with a single blessing casts that blessing instead of the Greater one, in combat too.
+- Left-click on the Auto Buff button no longer repeats a running Greater Blessing on classes with single blessings.
+
+### Fixed
+- Right-click on a class button or on Auto Buff gave a normal blessing to players who already had the Greater one, replacing it. It now goes to the player who misses theirs.
+- A player out of sight or offline was shown as missing the blessing and lost the timer. The remembered timer now keeps counting.
+
+### Known limits
+- The game allows one blessing per paladin on a player: when the Greater Blessing has to be renewed, it still replaces the single ones, which are then put back click by click.
+- Left-click on the name of a player without a single blessing still casts the Greater Blessing on the whole class. So does the class button in combat in a raid.
+- The "Buff Duration" option of the class and player buttons has to stay checked, otherwise every click casts the Greater Blessing.
+- A blessing lost by a player out of sight is only noticed when they are back.
+- Class buttons checked in game on 2026-12-31. The left-click on player names is only checked in simulation so far, in combat included.
+
 ## 2026-12-26 — Blessing timers in combat
 
 ### Fixed

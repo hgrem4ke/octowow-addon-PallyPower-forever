@@ -56,6 +56,11 @@ function PallyPower:UpdatePlayerAuraTimer(text, button, unit, blessing)
         text:SetText("")
         return true
     end
+    -- Out of sight, the native display has no aura to show: use the remembered countdown instead.
+    if not unit.visible and (InCombatLockdown() or not self.NativeAuras or self.NativeAuras:HasDisplay(text)) then
+        self:StopAuraTimer(text)
+        return false
+    end
     if self.NativeAuras then
         local _, classBlessing = self:GetSpellID(button:GetAttribute("classID"), unit.name)
         local missing = (unit.dead and InCombatLockdown()) and self.opt.cBuffGood

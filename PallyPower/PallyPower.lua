@@ -92,8 +92,10 @@ local function PP_UseNormalForLeftClick()
 	ppGreaterCheck.t, ppGreaterCheck.none = now, none
 	return none
 end
-local function PP_LeftSpell(nSpell, gSpell)
-	if PallyPower.isForever and not gSpell then
+-- hasSingle: this player has a single blessing of their own. A Greater Blessing cast on them would replace the
+-- single blessings of the whole class, so left-click casts theirs instead.
+local function PP_LeftSpell(nSpell, gSpell, hasSingle)
+	if PallyPower.isForever and (hasSingle or not gSpell) then
 		return nSpell
 	end
 	return gSpell
@@ -2960,7 +2962,7 @@ function PallyPower:UpdateLayout()
 				local nSpell, gSpell = self:GetAssignableBlessings(classIndex, unit, spellID, gspellID)
 				pButton:SetAttribute("type1", "spell")
 				pButton:SetAttribute("unit1", unit.unitid)
-				pButton:SetAttribute("spell1", PP_LeftSpell(nSpell, gSpell))
+				pButton:SetAttribute("spell1", PP_LeftSpell(nSpell, gSpell, spellID ~= gspellID))
 				-- Set Maintank role in a raid
 				if IsInRaid() then
 					pButton:SetAttribute("ctrl-type1", "maintank")
@@ -3253,8 +3255,7 @@ function PallyPower:PButtonPreClick(button, mousebutton, down)
 	if not unit then return end
 	local normalID, greaterID = self:GetSpellID(classID, unit.name)
 	local normal, greater = self:GetAssignableBlessings(classID, unit, normalID, greaterID)
-	self:NoteCastTarget(unit.unitid, normal, PP_LeftSpell(normal, greater))
-	left_spell = PP_LeftSpell(normal, greater)
+	local left_spell = PP_LeftSpell(normal, greater, normalID ~= greaterID)
 	self:NoteCastTarget(unit.unitid, normal, left_spell)
 	button:SetAttribute("spell1", left_spell)
 	button:SetAttribute("spell2", normal)
@@ -3286,7 +3287,7 @@ function PallyPower:UpdatePButton(button, baseName, classID, playerID, mousebutt
 		
 		if not InCombatLockdown() then
 			local normal, greater = self:GetAssignableBlessings(classID, unit, spellID, gspellID)
-			button:SetAttribute("spell1", PP_LeftSpell(normal, greater))
+			button:SetAttribute("spell1", PP_LeftSpell(normal, greater, spellID ~= gspellID))
 			button:SetAttribute("spell2", normal)
 		end
 
@@ -3531,7 +3532,7 @@ function PallyPower:ForeverClassNormalPick(classid)
 			local skip = IsInRaid() and unit.tank and spellID == 4 and not self.opt.SalvInCombat
 			if (not skip) and base and nSpell and nSpell ~= "" and IsSpellInRange(base, unit.unitid) == 1
 				and not UnitIsDeadOrGhost(unit.unitid) and UnitIsConnected(unit.unitid) then
-				local expire = self:IsBuffActive(base, nil, unit.unitid)
+				local expire = self:IsBuffActive(base, self.GSpells[spellID], unit.unitid)
 				local needs = (not expire) or expire < 240
 				local stamp = (self._ppClassStamp and self._ppClassStamp[unit.name]) or 0
 				if respectDuration and not needs then
@@ -3843,6 +3844,33 @@ function PallyPower:GetUnitAndSpellSmart(classid, mousebutton)
 			self.PreviousAutoBuffedUnit = classMinUnit
 			return classMinUnit.unitid, classMinSpell, classMaxSpell
 		end
+		-- A Greater Blessing replaces the single blessings of the whole class. When a player in sight has one
+		-- assigned, the Greater is cast only if the others need it, then the single ones are put back, one per
+		-- click, then further clicks cast nothing.
+		if self.isForever then
+			local hasSingle, needGreater, single, singleSpell = false, false, nil, nil
+			for _, unit in pairs(class) do
+				if UnitIsVisible(unit.unitid) and UnitIsConnected(unit.unitid) and not UnitIsDeadOrGhost(unit.unitid) then
+					local spellID, gspellID = self:GetSpellID(classid, unit.name)
+					local spell, gspell = self.Spells[spellID], self.GSpells[gspellID]
+					if spellID ~= gspellID then
+						hasSingle = true
+						local expire = self:IsBuffActive(spell, self.GSpells[spellID], unit.unitid)
+						if not single and (not expire or (spellID ~= 7 and expire < 240)) and IsSpellInRange(spell, unit.unitid) == 1 then
+							local nSpell = self:GetAssignableBlessings(classid, unit, spellID, gspellID)
+							if nSpell and nSpell ~= "" then single, singleSpell = unit, nSpell end
+						end
+					elseif gspellID > 0 and IsSpellInRange(gspell, unit.unitid) == 1 then
+						local expire = self:IsBuffActive(nil, gspell, unit.unitid)
+						if not expire or expire < 600 then needGreater = true end
+					end
+				end
+			end
+			if hasSingle and not needGreater then
+				if single then return single.unitid, singleSpell, nil, "single" end
+				return nil, "", "", "done"
+			end
+		end
 		-- OctoWoW: a click on the class button always casts the Greater Blessing on a valid member,
 		-- even with more than 10 minutes left or with a class member out of sight.
 		for _, unit in pairs(class) do
@@ -4065,7 +4093,9 @@ function PallyPower:FindBuff(unitID, wanted, holdInCombat)
 	-- While auras are restricted (combat), a hidden blessing may be left out of the list entirely (as seals are,
 	-- see holdInCombat). A blessing that is not listed then means "unknown", not "gone".
 	local restricted = C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret()
-	local sawHidden = self.isForever and (restricted or PP_AurasHidden(unitID)) or false
+	-- The same goes for a player out of sight or offline: the client has no aura data for them.
+	local unseen = not (UnitIsVisible(unitID) and UnitIsConnected(unitID))
+	local sawHidden = self.isForever and (restricted or unseen or PP_AurasHidden(unitID)) or false
 	local j = 1
 	local buffName = UnitBuff(unitID, j)
 	while buffName do
@@ -4443,17 +4473,17 @@ function PallyPower:ButtonPreClick(button, mousebutton, down)
 		button:SetAttribute("spell" .. n, nil)
 	end
 	local classid = button:GetAttribute("classID")
-	local spell, gspell, unitName, unitid
+	local spell, gspell, unitName, unitid, mode
 	if classid and classid > 0 then
 		if IsInRaid() and (mousebutton == "LeftButton") and ((self.isWrath and classid ~= 11) or (not self.isWrath and classid ~= 10)) then
-			unitid, spell, gspell = self:GetUnitAndSpellSmart(classid, mousebutton)
+			unitid, spell, gspell, mode = self:GetUnitAndSpellSmart(classid, mousebutton)
 			if unitid and classid then
 				unitName = GetUnitName(unitid, true)
 			end
-			spell = false
+			if mode ~= "single" then spell = false end
 		elseif not IsInRaid() or ((IsInRaid() and mousebutton == "RightButton")) then
-			unitid, spell, gspell = self:GetUnitAndSpellSmart(classid, mousebutton)
-			if mousebutton == "LeftButton" and not unitid then
+			unitid, spell, gspell, mode = self:GetUnitAndSpellSmart(classid, mousebutton)
+			if mousebutton == "LeftButton" and not unitid and mode ~= "done" then
 				print("No eligible target for a Greater Blessing in this class - check range, assignments and Buff Duration. Right-click casts a normal blessing.")
 			end
 			if unitid then
@@ -4469,7 +4499,7 @@ function PallyPower:ButtonPreClick(button, mousebutton, down)
 					unitName = GetUnitName(unitid, true)
 				end
 			end
-			if mousebutton == "LeftButton" then
+			if mousebutton == "LeftButton" and mode ~= "single" then
 				spell = false
 			end
 			if mousebutton == "RightButton" then
@@ -4520,7 +4550,7 @@ function PallyPower:ButtonPreClick(button, mousebutton, down)
 				button:SetAttribute("type2", "spell")
 				button:SetAttribute("unit2", unitid)
 				button:SetAttribute("spell2", spell)
-				if forceNormal then
+				if mode == "single" then
 					button:SetAttribute("macrotext1", spellMacro)
 				end
 				--self:Debug("Single Unit Macro Executed: "..spellMacro)
@@ -4529,8 +4559,10 @@ function PallyPower:ButtonPreClick(button, mousebutton, down)
 	end
 end
 
-function PallyPower:ButtonPostClick(button, mousebutton)
+function PallyPower:ButtonPostClick(button, mousebutton, down)
 	if InCombatLockdown() then return end
+	-- the cast may only fire on release: keep what PreClick prepared until then
+	if down and self.isForever then return end
 
 	if PP_UseNormalForLeftClick() then
 		button:SetAttribute("macrotext2", nil)
@@ -4732,7 +4764,7 @@ function PallyPower:ForeverNormalAutoBuff()
 				local skip = IsInRaid() and unit.tank and spellID == 4 and not self.opt.SalvInCombat
 				if (not skip) and base and castSpell and castSpell ~= "" and IsSpellInRange(base, unit.unitid) == 1
 					and not UnitIsDeadOrGhost(unit.unitid) and UnitIsConnected(unit.unitid) then
-					local expire = self:IsBuffActive(base, nil, unit.unitid)
+					local expire = self:IsBuffActive(base, self.GSpells[spellID], unit.unitid)
 					candidates[#candidates + 1] = {unit = unit, spell = castSpell, order = order, needs = (not expire) or expire < 240}
 				end
 			end
@@ -4759,6 +4791,10 @@ function PallyPower:ForeverGreaterAutoBuffStep()
 	local pool = {}
 	for classID = 1, PALLYPOWER_MAXCLASSES do
 		local group = classes[classID]
+		-- a Greater Blessing would replace the single blessings of this class
+		for _, unit in ipairs(group or {}) do
+			if unit.specialbuff and unit.visible then group = nil break end
+		end
 		if group then
 			for j = 1, PALLYPOWER_MAXPERCLASS do
 				local unit = group[j]

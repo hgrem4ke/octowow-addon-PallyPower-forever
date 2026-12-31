@@ -244,6 +244,10 @@ function NativeAuras:ConfigurePlayerStatus(source, missing)
     playerStatus[source] = missing
 end
 
+function NativeAuras:HasDisplay(source)
+    return timers[source] ~= nil
+end
+
 function NativeAuras:HasPlayerStatus(source)
     -- Locally owned configuration flag, never native aura presence/visibility.
     local display = timers[source]
