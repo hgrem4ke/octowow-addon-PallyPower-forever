@@ -105,6 +105,17 @@ function PallyPower:UseNormalForLeftClick()
 	return PP_UseNormalForLeftClick()
 end
 
+-- A paladin learns each Greater Blessing separately, long after the normal one. Until then left-click casts the
+-- normal blessing. The lookup by name covers a rank missing from our list.
+function PallyPower:KnowsGreater(id)
+	if not self.isForever then return true end
+	for _, v in ipairs(self.GreaterBuffs[id] or {}) do
+		if IsSpellKnown(v[2]) then return true end
+	end
+	local _, _, _, _, _, _, spellID = GetSpellInfo(self.GSpells[id])
+	return spellID ~= nil and IsSpellKnown(spellID)
+end
+
 -- Forever characters have surnames ("Pallyblaze Forever"); the roster and addon messages
 -- use the full name, so key ourselves the same way.
 local function PP_FullPlayerName()
@@ -1524,7 +1535,7 @@ function PallyPower:CanBuffBlessing(spellId, gspellId, unitId, config)
 			else
 				normSpell = nil
 			end
-			if gspellId > 0 then
+			if gspellId > 0 and self:KnowsGreater(gspellId) then
 				greatSpell = self.GSpells[gspellId]
 			else
 				greatSpell = nil
@@ -3770,6 +3781,12 @@ function PallyPower:GetUnitAndSpellSmart(classid, mousebutton)
 	local now = time()
 	-- Greater Blessings
 	if (mousebutton == "LeftButton") then
+		local _, classBlessing = self:GetSpellID(classid)
+		if classBlessing > 0 and not self:KnowsGreater(classBlessing) then
+			local unitid, nSpell = self:ForeverClassNormalPick(classid)
+			if unitid then return unitid, nSpell, nil, "single" end
+			return nil, "", "", "done"
+		end
 		local minExpire, classMinExpire, classNeedsBuff, classMinUnitPenalty, classMinUnit, classMinSpell, classMaxSpell = 600, 600, true, 600, nil, nil, nil
 		for _, unit in pairs(class) do
 			local spellID, gspellID = self:GetSpellID(classid, unit.name)
@@ -4750,7 +4767,9 @@ end
 -- no Greater Blessing is known). Players who need a blessing come first, one per click in roster order.
 -- With the Buff Duration option off, when nobody needs one the button steps through every eligible
 -- player so a blessing can still be refreshed by hand.
-function PallyPower:ForeverNormalAutoBuff()
+-- With unlearned set, only the classes whose Greater Blessing is not learned yet are looked at, only for players
+-- who need theirs, and the button is left alone when there is nobody. Returns true when a player was picked.
+function PallyPower:ForeverNormalAutoBuff(unlearned)
 	local button = self.autoButton
 	if not button then return end
 	local candidates = {}
@@ -4758,7 +4777,7 @@ function PallyPower:ForeverNormalAutoBuff()
 		local classID = self:GetClassID(unit.class)
 		if classID then
 			local spellID, gspellID = self:GetSpellID(classID, unit.name)
-			if spellID and spellID > 0 then
+			if spellID and spellID > 0 and not (unlearned and (gspellID == 0 or self:KnowsGreater(gspellID))) then
 				local base = self.Spells[spellID]
 				local castSpell = self:CanBuffBlessing(spellID, gspellID, unit.unitid)
 				local skip = IsInRaid() and unit.tank and spellID == 4 and not self.opt.SalvInCombat
@@ -4774,6 +4793,7 @@ function PallyPower:ForeverNormalAutoBuff()
 	for _, c in ipairs(candidates) do
 		if c.needs then pool[#pool + 1] = c end
 	end
+	if unlearned and #pool == 0 then return false end
 	if #pool == 0 and not PP_AutoRespectsDuration(self) then pool = candidates end
 	if #pool == 0 then
 		button:SetAttribute("unit", nil)
@@ -4781,6 +4801,7 @@ function PallyPower:ForeverNormalAutoBuff()
 		return
 	end
 	PP_ApplyAutoPick(self, PP_StepPick(self, pool, "Normal"))
+	return true
 end
 
 -- Forever: the Greater Blessing selection found nothing that needs refreshing. With the Buff Duration
@@ -4830,8 +4851,10 @@ function PallyPower:AutoBuff(button, mousebutton)
 		local minExpire, minUnit, minSpell, maxSpell = 600, nil, nil, nil
 		for i = 1, PALLYPOWER_MAXCLASSES do
 			local classMinExpire, classNeedsBuff, classMinUnitPenalty, classMinUnit, classMinSpell, classMaxSpell = 600, true, 600, nil, nil, nil
+			local _, classBlessing = self:GetSpellID(i)
+			local learned = self:KnowsGreater(classBlessing)
 			for j = 1, PALLYPOWER_MAXPERCLASS do
-				if (classes[i] and classes[i][j]) then
+				if (learned and classes[i] and classes[i][j]) then
 					local unit = classes[i][j]
 					local spellID, gspellID = self:GetSpellID(i, unit.name)
 					local spell = self.Spells[spellID]
@@ -4914,6 +4937,8 @@ function PallyPower:AutoBuff(button, mousebutton)
 					self:ButtonsUpdate()
 				end
 			)
+		elseif self.isForever and self:ForeverNormalAutoBuff(true) then
+			return
 		elseif self.isForever and not PP_AutoRespectsDuration(self) then
 			pcall(self.ForeverGreaterAutoBuffStep, self)
 		end

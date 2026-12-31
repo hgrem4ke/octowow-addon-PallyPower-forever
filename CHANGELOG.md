@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-31 — Left-click for paladins still missing a Greater Blessing
+
+### Fixed
+- When the normal version of a blessing was known but not its Greater version, left-click on a class button cast nothing. It now casts the normal blessing on the players who miss it, one per click, then nothing. The same goes for the Auto Buff button and for left-click on a player name.
+- This is decided for each blessing separately, and left-click goes back to the Greater Blessing as soon as it is learned.
+
+### Known limits
+- In combat, the class button is not prepared for a Greater Blessing that is not learned: use the player names.
+- Greater Blessings checked in game on 2026-12-31 with a paladin who knows them. A paladin missing one is only checked in simulation so far.
+
 ## 2026-12-31 — Single blessings kept next to Greater Blessings
 
 ### Changed

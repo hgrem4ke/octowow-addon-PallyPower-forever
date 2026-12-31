@@ -71,7 +71,8 @@ local applyPlayer = [[
     if self:GetAttribute("pp-normal-left") or normal ~= class then
         left = self:GetAttribute("pp-normal-" .. normal)
     else
-        left = self:GetAttribute("pp-greater-" .. class)
+        -- no Greater Blessing: not learned yet, or not allowed on this player
+        left = self:GetAttribute("pp-greater-" .. class) or self:GetAttribute("pp-normal-" .. class)
     end
     self:SetAttribute("spell1", left)
     self:SetAttribute("spell2", self:GetAttribute("pp-normal-" .. normal))
@@ -222,7 +223,8 @@ function PallyPower:PrepareCombatWheel()
                     -- A prepared list supplies fallback targets when someone
                     -- dies. Range and buff-state decisions stay outside combat.
                     addTarget(rightMacros, id, normal, target)
-                    local left = normalLeft and normal or greater
+                    local left = greater
+                    if normalLeft or not self:KnowsGreater(id) then left = normal end
                     addTarget(leftMacros, id, left, target)
                 end
             end

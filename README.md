@@ -13,7 +13,7 @@ Target client: OctoWoW Forever (interface 16001).
 
 ### Buff bar
 - **Class buttons** show which classes are buffed, partially buffed or missing, with timers. Hovering opens **player buttons** for individuals.
-- A click on a class button casts the **Greater Blessing** once you know it (the normal blessing while you know none). The player is really targeted for the cast, then your previous target is restored.
+- A click on a class button casts the **Greater Blessing** once you know it. While you have not learned the Greater version of that blessing, it casts the normal one instead, one player per click. The player is really targeted for the cast, then your previous target is restored.
 - When players of that class have their own single blessing, the class button casts the Greater Blessing only if the others need it (missing or under 10 minutes), then puts the single ones back, one per click, then casts nothing. Left-click on the name of a player with a single blessing casts theirs.
 - **Auto Buff** button (and two bindable hotkeys) casts the next needed blessing.
 - **Seal** button tracks your seal and Righteous Fury; **Aura** button tracks your aura.
